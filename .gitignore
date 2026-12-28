@@ -1,4 +1,7 @@
 *.log
+error_log
+php_errorlog
+composer.phar
 .DS_Store
 .env
 .env.backup
