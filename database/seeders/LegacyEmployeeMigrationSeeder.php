@@ -12,8 +12,8 @@ class LegacyEmployeeMigrationSeeder extends Seeder
 {
     /**
      * Legacy employee records migrated from the old system.
-     * Excludes test/admin rows (garfieldadmin, tester).
-     * Erick Bay-an uses placeholder birthdate 2000-01-01 (legacy value was 0000-00-00).
+     * Excludes test/admin rows (garfieldadmin, tester, besataylor, employee, besa).
+     * Erick Bay-an & ANDREI CARDOZA use placeholder birthdate 2000-01-01 (legacy value was 0000-00-00).
      */
     public static function records(): array
     {
@@ -201,6 +201,78 @@ class LegacyEmployeeMigrationSeeder extends Seeder
                 'pin_location' => 'Crystal Cave',
                 'birthdate' => '2008-06-21',
                 'mobile_number' => '',
+            ],
+            [
+                'first_name' => 'Aivee',
+                'last_name' => 'Racuya',
+                'address' => 'AMSING, PACDAL',
+                'pin_location' => 'TRINIDAD',
+                'birthdate' => '1991-06-22',
+                'mobile_number' => '09487504576',
+            ],
+            [
+                'first_name' => 'Fidel',
+                'last_name' => 'Caballero',
+                'address' => 'Pao Manaoag Pangasinan',
+                'pin_location' => 'CRYSTAL CAVE',
+                'birthdate' => '1992-05-11',
+                'mobile_number' => '09513103022',
+            ],
+            [
+                'first_name' => 'RYAN RALPH',
+                'last_name' => 'VINOYA',
+                'address' => 'TONDO MANILA',
+                'pin_location' => 'CRYSTAL CAVE',
+                'birthdate' => '1996-08-17',
+                'mobile_number' => '',
+            ],
+            [
+                'first_name' => 'ROSALINDA',
+                'last_name' => 'IBANEZ',
+                'address' => 'BOLINAO PANGASINAN',
+                'pin_location' => 'CRYSTAL CAVE',
+                'birthdate' => '2001-06-19',
+                'mobile_number' => '',
+            ],
+            [
+                'first_name' => 'JONELO',
+                'last_name' => 'DEL ROSARIO',
+                'address' => 'BAGUIO CITY',
+                'pin_location' => 'CRYSTAL CAVE',
+                'birthdate' => '1989-07-05',
+                'mobile_number' => '',
+            ],
+            [
+                'first_name' => 'ANDREI',
+                'last_name' => 'CARDOZA',
+                'address' => 'TARLAC',
+                'pin_location' => 'CRYSTAL CAVE',
+                'birthdate' => '2000-01-01', // Placeholder for legacy 0000-00-00
+                'mobile_number' => '',
+            ],
+            [
+                'first_name' => 'Drei',
+                'last_name' => 'Cardoza',
+                'address' => 'Moncada, Tarlac Poblacion 3',
+                'pin_location' => 'Baguio city',
+                'birthdate' => '2008-04-28',
+                'mobile_number' => '09770486681',
+            ],
+            [
+                'first_name' => 'FRANKLIN',
+                'last_name' => 'SIMEON',
+                'address' => 'ALNO PIREL, LA TRINIDAD BENGUET',
+                'pin_location' => 'CRYSTAL CAVE',
+                'birthdate' => '1994-03-20',
+                'mobile_number' => '09774296825',
+            ],
+            [
+                'first_name' => 'DREANZEL CORBIN',
+                'last_name' => 'PASCUA',
+                'address' => 'BAKAKENG CENTRAL, BAGUIO CITY',
+                'pin_location' => 'CRYSTAL CAVE',
+                'birthdate' => '2000-03-29',
+                'mobile_number' => '09770613255',
             ],
         ];
     }

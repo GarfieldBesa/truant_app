@@ -366,9 +366,9 @@ button.btn-primary:hover{background:#4338ca}
       Run one-click Artisan database commands directly on production. Actions only execute when you click a button below.
     </p>
     <div style="display:flex;gap:10px;flex-wrap:wrap;">
-      <form method="POST" onsubmit="return confirm('Run LegacyEmployeeMigrationSeeder to insert the 23 migrated employee accounts (skips existing usernames)?');">
+      <form method="POST" onsubmit="return confirm('Run LegacyEmployeeMigrationSeeder to insert the 32 migrated employee accounts (skips existing usernames)?');">
         <input type="hidden" name="db_action" value="migrate_legacy_employees" />
-        <button type="submit" class="btn-primary" style="background:#059669;">Migrate 23 Legacy Employees</button>
+        <button type="submit" class="btn-primary" style="background:#059669;">Migrate 32 Legacy Employees</button>
       </form>
       <form method="POST" onsubmit="return confirm('Clear ALL timesheets, events, bookings, cash advances, leave requests, IP requests, and customer users? Employees, locations, positions, courts, rental items, and admin login will be kept.');">
         <input type="hidden" name="db_action" value="clear_transactional_data" />
