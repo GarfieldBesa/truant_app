@@ -170,6 +170,18 @@ foreach ($candidatePaths as $repoPath) {
     $opt = run("php " . escapeshellarg($repoPath . '/artisan') . " optimize:clear");
     $steps[] = ['label' => "[$repoPath] php artisan optimize:clear", 'result' => $opt];
 
+    // 7.5 Optional explicit POST actions for DB migration & cleanup (no cPanel terminal needed)
+    $dbAction = (string)($_POST['db_action'] ?? '');
+    if ($dbAction !== '' && file_exists($repoPath . '/.env')) {
+        if ($dbAction === 'migrate_legacy_employees') {
+            $empSeed = run("php " . escapeshellarg($repoPath . '/artisan') . " db:seed --class=LegacyEmployeeMigrationSeeder --force");
+            $steps[] = ['label' => "[$repoPath] php artisan db:seed --class=LegacyEmployeeMigrationSeeder --force", 'result' => $empSeed];
+        } elseif ($dbAction === 'clear_transactional_data') {
+            $clearRes = run("php " . escapeshellarg($repoPath . '/artisan') . " app:clear-transactional-data --force");
+            $steps[] = ['label' => "[$repoPath] php artisan app:clear-transactional-data --force", 'result' => $clearRes];
+        }
+    }
+
     // 8. Copy welcome.blade.php if needed
     $welcomeSrc = $repoPath . '/resources/views/welcome.blade.php';
     if (file_exists($welcomeSrc)) {
@@ -347,14 +359,33 @@ button.btn-primary:hover{background:#4338ca}
     </form>
   </div>
 
+  <!-- Database Migration & Cleanup Card (No Terminal Needed) -->
+  <div class="card" style="border-color: var(--yellow);">
+    <h3 style="color:var(--yellow);">&#128451;&#65039; Production Database Actions (No Terminal Needed)</h3>
+    <p style="font-size:13px;color:var(--gray);margin-bottom:12px;">
+      Run one-click Artisan database commands directly on production. Actions only execute when you click a button below.
+    </p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <form method="POST" onsubmit="return confirm('Run LegacyEmployeeMigrationSeeder to insert the 23 migrated employee accounts (skips existing usernames)?');">
+        <input type="hidden" name="db_action" value="migrate_legacy_employees" />
+        <button type="submit" class="btn-primary" style="background:#059669;">Migrate 23 Legacy Employees</button>
+      </form>
+      <form method="POST" onsubmit="return confirm('Clear ALL timesheets, events, bookings, cash advances, leave requests, IP requests, and customer users? Employees, locations, positions, courts, rental items, and admin login will be kept.');">
+        <input type="hidden" name="db_action" value="clear_transactional_data" />
+        <button type="submit" class="btn-primary" style="background:#dc2626;">Clear Transactional &amp; Event Data</button>
+      </form>
+    </div>
+  </div>
+
   <!-- Step Results -->
   <div class="card">
     <h3>Actions Executed</h3>
     <?php foreach ($steps as $s): ?>
-      <div class="step">
+      <?php $isOk = ((int)($s['result']['code'] ?? 0)) === 0; ?>
+      <div class="step" style="border-left-color: <?= $isOk ? 'var(--green)' : 'var(--red)' ?>;">
         <div class="step-label">
           <code><?= htmlspecialchars($s['label']) ?></code>
-          <span class="badge b-ok">OK</span>
+          <span class="badge <?= $isOk ? 'b-ok' : 'b-fail' ?>"><?= $isOk ? 'OK' : 'FAIL (exit ' . (int)$s['result']['code'] . ')' ?></span>
         </div>
         <pre><?= htmlspecialchars($s['result']['out']) ?></pre>
       </div>

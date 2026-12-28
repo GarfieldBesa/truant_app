@@ -225,7 +225,11 @@ class LegacyEmployeeMigrationSeeder extends Seeder
         $locationsByName = Location::all()
             ->keyBy(fn (Location $location) => strtolower(trim($location->name)));
 
-        DB::transaction(function () use ($records, $lastNameCounts, $locationsByName) {
+        $created = 0;
+        $existing = 0;
+        $locationsLinked = 0;
+
+        DB::transaction(function () use ($records, $lastNameCounts, $locationsByName, &$created, &$existing, &$locationsLinked) {
             foreach ($records as $record) {
                 $cleanLastName = self::normalizeLastName($record['last_name']);
                 $isDuplicate = ($lastNameCounts[$cleanLastName] ?? 0) > 1;
@@ -234,7 +238,7 @@ class LegacyEmployeeMigrationSeeder extends Seeder
                 $username = ($isDuplicate ? $firstInitial . $cleanLastName : $cleanLastName) . '.garfield';
                 $password = Carbon::parse($record['birthdate'])->format('mdY') . $cleanLastName;
 
-                $employee = Employee::updateOrCreate(
+                $employee = Employee::firstOrCreate(
                     ['username' => $username],
                     [
                         'first_name' => $record['first_name'],
@@ -247,11 +251,20 @@ class LegacyEmployeeMigrationSeeder extends Seeder
                     ]
                 );
 
+                if ($employee->wasRecentlyCreated) {
+                    $created++;
+                } else {
+                    $existing++;
+                }
+
                 $locationKey = strtolower(trim($record['pin_location']));
                 if (isset($locationsByName[$locationKey])) {
                     $employee->locations()->syncWithoutDetaching([$locationsByName[$locationKey]->id]);
+                    $locationsLinked++;
                 }
             }
         });
+
+        $this->command?->info("Legacy employee migration complete: {$created} created, {$existing} already existed, {$locationsLinked} linked to assigned location.");
     }
 }
