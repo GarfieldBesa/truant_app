@@ -10,7 +10,9 @@ error_reporting(E_ALL);
 ini_set('display_errors', '0');
 
 $webRoot     = '/home/uq7hadnu944q/public_html';
-$laravelRoot = '/home/uq7hadnu944q/production/truant_app';
+$laravelRoot = file_exists('/home/uq7hadnu944q/repositories/truant_app/artisan')
+    ? '/home/uq7hadnu944q/repositories/truant_app'
+    : '/home/uq7hadnu944q/production/truant_app';
 
 $checks = [];
 

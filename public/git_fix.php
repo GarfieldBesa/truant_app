@@ -19,8 +19,8 @@ error_reporting(E_ALL);
 ini_set('display_errors', '0');
 
 $candidatePaths = [
-    '/home/uq7hadnu944q/production/truant_app',
     '/home/uq7hadnu944q/repositories/truant_app',
+    '/home/uq7hadnu944q/production/truant_app',
 ];
 
 function run(string $cmd): array {
@@ -41,44 +41,50 @@ function run(string $cmd): array {
 }
 
 $steps = [];
+$activeRoot = null;
 
 foreach ($candidatePaths as $repoPath) {
-    if (!is_dir($repoPath)) continue;
-
-    // 1. git status
-    $status = run("git -C " . escapeshellarg($repoPath) . " status --porcelain");
-    $steps[] = ['label' => "[$repoPath] git status", 'result' => $status];
-
-    // 2. Discard local changes if dirty
-    if (!empty(trim($status['out']))) {
-        $reset = run("git -C " . escapeshellarg($repoPath) . " checkout -- .");
-        $steps[] = ['label' => "[$repoPath] git checkout -- .", 'result' => $reset];
+    if (!is_dir($repoPath) || !file_exists($repoPath . '/artisan')) continue;
+    if ($activeRoot === null) {
+        $activeRoot = $repoPath;
     }
 
-    // 3. git pull origin main
-    $pull = run("git -C " . escapeshellarg($repoPath) . " pull origin main");
-    $steps[] = ['label' => "[$repoPath] git pull origin main", 'result' => $pull];
+    // 1. Git sync (only if this folder is a git repo)
+    if (is_dir($repoPath . '/.git')) {
+        $status = run("git -C " . escapeshellarg($repoPath) . " status --porcelain");
+        $steps[] = ['label' => "[$repoPath] git status", 'result' => $status];
 
-    // 3.5 Check and run Composer if available
-    $composerCandidates = [
-        'composer',
-        '/opt/cpanel/composer/bin/composer',
-        '/usr/local/bin/composer',
-        '/usr/bin/composer',
-    ];
-    $foundComposer = null;
-    foreach ($composerCandidates as $candidate) {
-        $check = run("$candidate --version");
-        if ($check['code'] === 0) {
-            $foundComposer = $candidate;
-            break;
+        if (!empty(trim($status['out']))) {
+            $reset = run("git -C " . escapeshellarg($repoPath) . " checkout -- .");
+            $steps[] = ['label' => "[$repoPath] git checkout -- .", 'result' => $reset];
         }
+
+        $pull = run("git -C " . escapeshellarg($repoPath) . " pull origin main");
+        $steps[] = ['label' => "[$repoPath] git pull origin main", 'result' => $pull];
     }
-    if ($foundComposer) {
-        $cInstall = run("cd " . escapeshellarg($repoPath) . " && php -d memory_limit=512M $foundComposer install --no-dev --optimize-autoloader --no-interaction");
-        $steps[] = ['label' => "[$repoPath] $foundComposer install", 'result' => $cInstall];
+
+    // 3.5 Check vendor/autoload.php and run Composer only if vendor is missing
+    if (!file_exists($repoPath . '/vendor/autoload.php')) {
+        $composerCandidates = [
+            '/opt/cpanel/composer/bin/composer',
+            '/usr/local/bin/composer',
+            '/usr/bin/composer',
+        ];
+        $foundComposer = null;
+        foreach ($composerCandidates as $candidate) {
+            if (file_exists($candidate)) {
+                $foundComposer = $candidate;
+                break;
+            }
+        }
+        if ($foundComposer) {
+            $cInstall = run("cd " . escapeshellarg($repoPath) . " && php -d memory_limit=512M " . escapeshellarg($foundComposer) . " install --no-dev --optimize-autoloader --no-interaction");
+            $steps[] = ['label' => "[$repoPath] composer install", 'result' => $cInstall];
+        } else {
+            $steps[] = ['label' => "[$repoPath] vendor/autoload.php check", 'result' => ['out' => "MISSING vendor/autoload.php in {$repoPath}. Move vendor/ from truant_app_backup into {$repoPath}/ via cPanel File Manager.", 'code' => 1]];
+        }
     } else {
-        $steps[] = ['label' => "[$repoPath] Composer Check", 'result' => ['out' => 'Composer CLI not detected in system path. Native Google OAuth is active.', 'code' => 0]];
+        $steps[] = ['label' => "[$repoPath] vendor/autoload.php check", 'result' => ['out' => 'vendor/autoload.php present.', 'code' => 0]];
     }
 
     // 4. Update .env APP_NAME, APP_URL, Mail, and Google OAuth configuration
@@ -154,25 +160,22 @@ foreach ($candidatePaths as $repoPath) {
     }
     $steps[] = ['label' => "[$repoPath] Clear cache & views", 'result' => ['out' => "Deleted {$clearedViews} compiled view(s) & {$clearedBCache} cache file(s)", 'code' => 0]];
 
-    // 6. Run database migrations
-    $migrate = run("php " . escapeshellarg($repoPath . '/artisan') . " migrate --force");
-    $steps[] = ['label' => "[$repoPath] php artisan migrate --force", 'result' => $migrate];
+    // 6. Run database migrations (only when vendor & .env exist)
+    if (file_exists($repoPath . '/vendor/autoload.php') && file_exists($repoPath . '/.env')) {
+        $migrate = run("php " . escapeshellarg($repoPath . '/artisan') . " migrate --force");
+        $steps[] = ['label' => "[$repoPath] php artisan migrate --force", 'result' => $migrate];
 
-    // Check migration status
-    $migStatus = run("php " . escapeshellarg($repoPath . '/artisan') . " migrate:status");
-    $steps[] = ['label' => "[$repoPath] php artisan migrate:status", 'result' => $migStatus];
+        $migStatus = run("php " . escapeshellarg($repoPath . '/artisan') . " migrate:status");
+        $steps[] = ['label' => "[$repoPath] php artisan migrate:status", 'result' => $migStatus];
 
-    // Seed default courts if needed
-    $seed = run("php " . escapeshellarg($repoPath . '/artisan') . " db:seed --class=CourtSeeder --force");
-    $steps[] = ['label' => "[$repoPath] php artisan db:seed --class=CourtSeeder --force", 'result' => $seed];
+        $seed = run("php " . escapeshellarg($repoPath . '/artisan') . " db:seed --class=CourtSeeder --force");
+        $steps[] = ['label' => "[$repoPath] php artisan db:seed --class=CourtSeeder --force", 'result' => $seed];
 
-    // 7. Clear artisan optimization caches
-    $opt = run("php " . escapeshellarg($repoPath . '/artisan') . " optimize:clear");
-    $steps[] = ['label' => "[$repoPath] php artisan optimize:clear", 'result' => $opt];
+        $opt = run("php " . escapeshellarg($repoPath . '/artisan') . " optimize:clear");
+        $steps[] = ['label' => "[$repoPath] php artisan optimize:clear", 'result' => $opt];
 
-    // 7.5 Optional explicit POST actions for DB migration & cleanup (no cPanel terminal needed)
-    $dbAction = (string)($_POST['db_action'] ?? '');
-    if ($dbAction !== '' && file_exists($repoPath . '/.env')) {
+        // 7.5 Optional explicit POST actions for DB migration & cleanup (no cPanel terminal needed)
+        $dbAction = (string)($_POST['db_action'] ?? '');
         if ($dbAction === 'migrate_legacy_employees') {
             $empSeed = run("php " . escapeshellarg($repoPath . '/artisan') . " db:seed --class=LegacyEmployeeMigrationSeeder --force");
             $steps[] = ['label' => "[$repoPath] php artisan db:seed --class=LegacyEmployeeMigrationSeeder --force", 'result' => $empSeed];
@@ -180,6 +183,11 @@ foreach ($candidatePaths as $repoPath) {
             $clearRes = run("php " . escapeshellarg($repoPath . '/artisan') . " app:clear-transactional-data --force");
             $steps[] = ['label' => "[$repoPath] php artisan app:clear-transactional-data --force", 'result' => $clearRes];
         }
+    } else {
+        $missing = [];
+        if (!file_exists($repoPath . '/vendor/autoload.php')) $missing[] = 'vendor/autoload.php';
+        if (!file_exists($repoPath . '/.env')) $missing[] = '.env';
+        $steps[] = ['label' => "[$repoPath] Artisan commands skipped", 'result' => ['out' => 'Missing: ' . implode(', ', $missing) . ". Copy them into {$repoPath}/ via cPanel File Manager.", 'code' => 1]];
     }
 
     // 8. Copy welcome.blade.php if needed
@@ -189,13 +197,13 @@ foreach ($candidatePaths as $repoPath) {
     }
 }
 
-// Copy updated index.php, git_fix.php, and setup.php to public_html if present in production/truant_app/public
-$prodPublic = '/home/uq7hadnu944q/production/truant_app/public';
+// Copy updated index.php, git_fix.php, setup.php, and debug500.php to public_html from active Laravel root
 $webRoot = '/home/uq7hadnu944q/public_html';
-if (is_dir($prodPublic)) {
-    foreach (['index.php', 'welcome.blade.php', 'git_fix.php', 'setup.php'] as $f) {
-        if (file_exists($prodPublic . '/' . $f)) {
-            @copy($prodPublic . '/' . $f, $webRoot . '/' . $f);
+$activePublic = ($activeRoot ?? '/home/uq7hadnu944q/repositories/truant_app') . '/public';
+if (is_dir($activePublic)) {
+    foreach (['index.php', 'git_fix.php', 'setup.php', 'debug500.php'] as $f) {
+        if (file_exists($activePublic . '/' . $f)) {
+            @copy($activePublic . '/' . $f, $webRoot . '/' . $f);
         }
     }
 }
@@ -203,7 +211,7 @@ if (is_dir($prodPublic)) {
 // Test SMTP connection with current production credentials
 $smtpCheckResult = 'Not tested';
 $smtpCheckStatus = 'neutral';
-$prodEnvPath = '/home/uq7hadnu944q/production/truant_app/.env';
+$prodEnvPath = ($activeRoot ?? '/home/uq7hadnu944q/repositories/truant_app') . '/.env';
 $currentAppUrl = '';
 $currentGoogleClientId = '';
 $currentGoogleClientSecret = '';
@@ -267,7 +275,7 @@ if (file_exists($prodEnvPath)) {
 
 // Check recent laravel.log lines
 $recentLog = '';
-$logPath = '/home/uq7hadnu944q/production/truant_app/storage/logs/laravel.log';
+$logPath = ($activeRoot ?? '/home/uq7hadnu944q/repositories/truant_app') . '/storage/logs/laravel.log';
 if (file_exists($logPath)) {
     $content = file_get_contents($logPath);
     if ($content) {
