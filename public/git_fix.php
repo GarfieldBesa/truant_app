@@ -187,13 +187,75 @@ foreach ($candidatePaths as $repoPath) {
         $missing = [];
         if (!file_exists($repoPath . '/vendor/autoload.php')) $missing[] = 'vendor/autoload.php';
         if (!file_exists($repoPath . '/.env')) $missing[] = '.env';
-        $steps[] = ['label' => "[$repoPath] Artisan commands skipped", 'result' => ['out' => 'Missing: ' . implode(', ', $missing) . ". Copy them into {$repoPath}/ via cPanel File Manager.", 'code' => 1]];
+        $steps[] = ['label' => "[$repoPath] Artisan commands skipped", 'result' => ['out' => 'Missing: ' . implode(', ', $missing) . ". Use the 'Restore vendor & .env' box below.", 'code' => 1]];
     }
 
     // 8. Copy welcome.blade.php if needed
     $welcomeSrc = $repoPath . '/resources/views/welcome.blade.php';
     if (file_exists($welcomeSrc)) {
         @chmod($welcomeSrc, 0644);
+    }
+}
+
+// 7.9 Scan server for existing vendor/ and .env and handle 1-click restore into activeRoot
+$targetRoot = $activeRoot ?? '/home/uq7hadnu944q/repositories/truant_app';
+$searchDirs = array_unique(array_merge(
+    glob('/home/uq7hadnu944q/*', GLOB_ONLYDIR) ?: [],
+    glob('/home/uq7hadnu944q/*/*', GLOB_ONLYDIR) ?: []
+));
+$foundVendors = [];
+$foundEnvs = [];
+foreach ($searchDirs as $dir) {
+    if ($dir === $targetRoot) continue;
+    if (file_exists($dir . '/vendor/autoload.php')) {
+        $foundVendors[] = $dir . '/vendor';
+    }
+    if (file_exists($dir . '/.env')) {
+        $envRaw = @file_get_contents($dir . '/.env') ?: '';
+        $hasDb = (bool)preg_match('/^DB_DATABASE=\S+/m', $envRaw);
+        $hasKey = (bool)preg_match('/^APP_KEY=base64:\S+/m', $envRaw);
+        $foundEnvs[] = ['path' => $dir . '/.env', 'has_db' => $hasDb, 'has_key' => $hasKey];
+    }
+}
+$hasNestedVendor = file_exists($targetRoot . '/vendor/vendor/autoload.php');
+
+$restoreAction = (string)($_POST['restore_action'] ?? '');
+if ($restoreAction === 'restore_vendor' && !empty($_POST['source_vendor'])) {
+    $src = (string)$_POST['source_vendor'];
+    if (in_array($src, $foundVendors, true) && is_dir($src)) {
+        $dst = $targetRoot . '/vendor';
+        if (is_dir($dst)) {
+            run('rm -rf ' . escapeshellarg($dst));
+        }
+        $mv = run('mv ' . escapeshellarg($src) . ' ' . escapeshellarg($dst));
+        $steps[] = ['label' => "Move vendor ($src -> $dst)", 'result' => $mv];
+    }
+} elseif ($restoreAction === 'fix_nested_vendor' && $hasNestedVendor) {
+    $mv = run('mv ' . escapeshellarg($targetRoot . '/vendor/vendor') . ' ' . escapeshellarg($targetRoot . '/vendor_tmp')
+        . ' && rm -rf ' . escapeshellarg($targetRoot . '/vendor')
+        . ' && mv ' . escapeshellarg($targetRoot . '/vendor_tmp') . ' ' . escapeshellarg($targetRoot . '/vendor'));
+    $steps[] = ['label' => "Fix double-nested vendor/vendor in $targetRoot", 'result' => $mv];
+} elseif ($restoreAction === 'restore_env' && !empty($_POST['source_env'])) {
+    $src = (string)$_POST['source_env'];
+    $validPaths = array_column($foundEnvs, 'path');
+    if (in_array($src, $validPaths, true) && file_exists($src)) {
+        $ok = @copy($src, $targetRoot . '/.env');
+        $steps[] = ['label' => "Copy .env ($src -> $targetRoot/.env)", 'result' => ['out' => $ok ? 'Copied .env successfully! Refresh page to run migrations.' : 'Failed to copy .env', 'code' => $ok ? 0 : 1]];
+    }
+} elseif ($restoreAction === 'install_composer_phar') {
+    $phar = $targetRoot . '/composer.phar';
+    if (!file_exists($phar)) {
+        $data = @file_get_contents('https://getcomposer.org/composer.phar');
+        if ($data) {
+            @file_put_contents($phar, $data);
+            @chmod($phar, 0755);
+        }
+    }
+    if (file_exists($phar)) {
+        $ci = run('cd ' . escapeshellarg($targetRoot) . ' && php -d memory_limit=1G ' . escapeshellarg($phar) . ' install --no-dev --optimize-autoloader --no-interaction');
+        $steps[] = ['label' => "[$targetRoot] composer.phar install", 'result' => $ci];
+    } else {
+        $steps[] = ['label' => "[$targetRoot] Download composer.phar", 'result' => ['out' => 'Failed to download composer.phar', 'code' => 1]];
     }
 }
 
@@ -366,6 +428,64 @@ button.btn-primary:hover{background:#4338ca}
       </div>
     </form>
   </div>
+
+  <!-- Restore vendor & .env Card (shown when missing in active root) -->
+  <?php if (!file_exists($targetRoot . '/vendor/autoload.php') || !file_exists($targetRoot . '/.env')): ?>
+  <div class="card" style="border-color: var(--red);">
+    <h3 style="color:#f87171;">&#128295; Missing Files in <?= htmlspecialchars($targetRoot) ?></h3>
+    <div style="font-size:13px;color:var(--gray);margin-bottom:12px;display:flex;flex-direction:column;gap:6px;">
+      <div><code>vendor/autoload.php</code>: <?= file_exists($targetRoot . '/vendor/autoload.php') ? '<span style="color:#34d399;">Present</span>' : '<span style="color:#f87171;">MISSING</span>' ?></div>
+      <div><code>.env</code>: <?= file_exists($targetRoot . '/.env') ? '<span style="color:#34d399;">Present</span>' : '<span style="color:#f87171;">MISSING</span>' ?></div>
+    </div>
+
+    <?php if ($hasNestedVendor): ?>
+      <form method="POST" style="margin-bottom:10px;">
+        <input type="hidden" name="restore_action" value="fix_nested_vendor" />
+        <button type="submit" class="btn-primary" style="background:#f59e0b;color:#000;">Fix Double-Nested vendor/vendor Folder</button>
+      </form>
+    <?php endif ?>
+
+    <?php if (!file_exists($targetRoot . '/vendor/autoload.php')): ?>
+      <?php if (!empty($foundVendors)): ?>
+        <div style="margin-bottom:10px;">
+          <p style="font-size:12px;color:var(--gray);margin-bottom:6px;">Found existing <code>vendor/</code> folder(s) on your server:</p>
+          <?php foreach ($foundVendors as $fv): ?>
+            <form method="POST" style="display:inline-block;margin:0 8px 8px 0;">
+              <input type="hidden" name="restore_action" value="restore_vendor" />
+              <input type="hidden" name="source_vendor" value="<?= htmlspecialchars($fv) ?>" />
+              <button type="submit" class="btn-primary" style="background:#059669;">Move <?= htmlspecialchars($fv) ?> &rarr; here</button>
+            </form>
+          <?php endforeach ?>
+        </div>
+      <?php else: ?>
+        <p style="font-size:12px;color:#fca5a5;margin-bottom:8px;">No existing <code>vendor/</code> folder found on server.</p>
+      <?php endif ?>
+      <form method="POST" style="margin-bottom:12px;" onsubmit="return confirm('Download composer.phar and run composer install? This may take 1-2 minutes.');">
+        <input type="hidden" name="restore_action" value="install_composer_phar" />
+        <button type="submit" class="btn-primary">Run composer.phar install in <?= htmlspecialchars(basename($targetRoot)) ?></button>
+      </form>
+    <?php endif ?>
+
+    <?php if (!file_exists($targetRoot . '/.env')): ?>
+      <?php if (!empty($foundEnvs)): ?>
+        <div>
+          <p style="font-size:12px;color:var(--gray);margin-bottom:6px;">Found existing <code>.env</code> file(s) on your server:</p>
+          <?php foreach ($foundEnvs as $fe): ?>
+            <form method="POST" style="display:inline-block;margin:0 8px 8px 0;">
+              <input type="hidden" name="restore_action" value="restore_env" />
+              <input type="hidden" name="source_env" value="<?= htmlspecialchars($fe['path']) ?>" />
+              <button type="submit" class="btn-primary" style="background:#2563eb;">
+                Copy <?= htmlspecialchars($fe['path']) ?> (<?= $fe['has_db'] ? 'DB OK' : 'DB empty' ?>, <?= $fe['has_key'] ? 'KEY OK' : 'no KEY' ?>)
+              </button>
+            </form>
+          <?php endforeach ?>
+        </div>
+      <?php else: ?>
+        <p style="font-size:12px;color:#fca5a5;">No existing <code>.env</code> found on server — create one in <code><?= htmlspecialchars($targetRoot) ?>/.env</code> with your DB credentials.</p>
+      <?php endif ?>
+    <?php endif ?>
+  </div>
+  <?php endif ?>
 
   <!-- Database Migration & Cleanup Card (No Terminal Needed) -->
   <div class="card" style="border-color: var(--yellow);">
